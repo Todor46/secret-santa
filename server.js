@@ -13,7 +13,14 @@ if (ADMIN_PASSWORD.length < 8) {
   process.exit(1);
 }
 
-fs.mkdirSync(DATA_DIR, { recursive: true });
+try {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.accessSync(DATA_DIR, fs.constants.W_OK);
+} catch (e) {
+  console.error(`DATA_DIR "${DATA_DIR}" is not writable: ${e.message}. Check the volume mount and permissions.`);
+  process.exit(1);
+}
+console.log(`Using database in ${DATA_DIR}`);
 const db = new DatabaseSync(path.join(DATA_DIR, 'santa.db'));
 db.exec(`
   PRAGMA journal_mode = WAL;
