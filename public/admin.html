@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Secret Santa admin</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4efe3;color:#222;font-family:system-ui,sans-serif;padding:20px;display:flex;justify-content:center}
+main{width:100%;max-width:760px}
+h1{color:#0f3d2e}
+.card{background:#fff;border-radius:14px;padding:18px;margin:14px 0;box-shadow:0 2px 8px #0002}
+input,textarea{width:100%;padding:9px;border:2px solid #d9cfba;border-radius:8px;font:inherit}
+button{background:#c8312b;color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit;font-weight:600;cursor:pointer}
+button.alt{background:#165a43}button.ghost{background:#eee;color:#333}button:disabled{opacity:.5}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:7px 6px;border-bottom:1px solid #eee;font-size:.92rem}
+.tag{font-size:.78rem;padding:2px 8px;border-radius:99px;background:#eee}.tag.g{background:#d5efdf}
+.warn{background:#fff3cd;border-radius:8px;padding:10px;font-size:.9rem}
+.err{color:#b00020;min-height:1.3em}
+</style></head><body><main>
+<h1>🎅 Secret Santa admin</h1>
+<div id="login" class="card"><p>Admin password</p><div class="row"><input id="pw" type="password" style="flex:1"><button id="go">Log in</button></div><div class="err" id="loginErr"></div></div>
+<div id="panel" hidden>
+  <div class="card"><h3>Event details</h3><div class="grid">
+    <label>Title<input id="title"></label><label>Budget<input id="budget"></label><label>Date<input id="date"></label></div>
+    <p><button id="saveSettings" class="alt">Save details</button> <span id="sMsg"></span></p></div>
+  <div class="card" id="addCard"><h3>Add participants</h3><textarea id="names" rows="5" placeholder="One name per line"></textarea>
+    <p><button id="add" class="alt">Add names</button></p></div>
+  <div class="card"><h3>Participants <span id="count" class="tag"></span></h3>
+    <table><thead><tr><th>Name</th><th>Wishlist</th><th>Seen match</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+    <p class="warn">🔒 Pairings are never shown here, not even to you. Send each person <b>only their own link</b> and avoid opening other people's links. A match is revealed only when its owner presses the reveal button (shown as "Seen match" above).</p></div>
+  <div class="card"><h3>Draw</h3><div class="row"><button id="draw">🎲 Run the draw</button><button id="reset" class="ghost">Reset draw</button></div>
+    <p id="drawInfo" class="muted"></p></div>
+  <div class="err" id="err"></div>
+</div>
+<script>
+let pw = sessionStorage.getItem('pw') || '';
+const $ = (id) => document.getElementById(id);
+const el = (t, p = {}, ...k) => { const e = document.createElement(t); Object.assign(e, p); k.flat().forEach(x => e.append(x)); return e; };
+async function call(method, path, body) {
+  const r = await fetch('/api/admin/' + path, {method, headers: {'Content-Type': 'application/json', 'x-admin-password': pw}, body: body ? JSON.stringify(body) : undefined});
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Error'); return j;
+}
+async function refresh() {
+  const s = await call('GET', 'state');
+  $('login').hidden = true; $('panel').hidden = false; $('err').textContent = '';
+  $('title').value = s.settings.title; $('budget').value = s.settings.budget; $('date').value = s.settings.date;
+  $('count').textContent = s.participants.length;
+  $('addCard').hidden = s.drawn;
+  $('draw').disabled = s.drawn; $('reset').disabled = !s.drawn;
+  $('drawInfo').textContent = s.drawn ? 'Draw done. People can now reveal their match. Resetting wipes all matches and you must tell everyone.' : 'Needs at least 3 participants. Cannot be undone without a reset.';
+  const rows = $('rows'); rows.replaceChildren();
+  for (const p of s.participants) {
+    const link = location.origin + '/g/' + p.token;
+    const copy = el('button', {className: 'ghost', textContent: 'Copy link'});
+    copy.onclick = async () => { try { await navigator.clipboard.writeText(link); copy.textContent = 'Copied ✓'; } catch { prompt('Copy this link', link); } };
+    const del = el('button', {className: 'ghost', textContent: '✕', title: 'Remove', disabled: s.drawn});
+    del.onclick = async () => { if (confirm('Remove ' + p.name + '?')) { await act(() => call('DELETE', 'participants/' + p.id)); } };
+    rows.append(el('tr', {}, el('td', {textContent: p.name}), el('td', {}, el('span', {className: 'tag' + (p.hasWishlist ? ' g' : ''), textContent: p.hasWishlist ? 'yes' : 'no'})), el('td', {}, el('span', {className: 'tag' + (p.revealed ? ' g' : ''), textContent: p.revealed ? 'yes' : 'no'})), el('td', {}, copy, ' ', del)));
+  }
+}
+async function act(fn) { try { await fn(); await refresh(); } catch (e) { $('err').textContent = e.message; } }
+$('go').onclick = async () => { pw = $('pw').value; try { await refresh(); sessionStorage.setItem('pw', pw); } catch (e) { $('loginErr').textContent = e.message; } };
+$('pw').onkeydown = (e) => { if (e.key === 'Enter') $('go').click(); };
+$('saveSettings').onclick = () => act(async () => { await call('PUT', 'settings', {title: $('title').value, budget: $('budget').value, date: $('date').value}); $('sMsg').textContent = 'Saved ✓'; });
+$('add').onclick = () => act(async () => { await call('POST', 'participants', {names: $('names').value.split('\n')}); $('names').value = ''; });
+$('draw').onclick = () => { if (confirm('Run the draw now? Make sure the list is final.')) act(() => call('POST', 'draw')); };
+$('reset').onclick = () => { if (confirm('Reset the draw? All matches are erased.')) act(() => call('POST', 'reset')); };
+if (pw) refresh().catch(() => { sessionStorage.removeItem('pw'); });
+</script></main></body></html>

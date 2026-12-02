@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Secret Santa</title>
+<style>
+:root{--green:#0f3d2e;--green2:#165a43;--red:#c8312b;--gold:#f2c14e;--cream:#fff8ec}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% -20%,#1d6b4e,var(--green) 60%);color:var(--cream);font-family:system-ui,-apple-system,Segoe UI,sans-serif;display:flex;justify-content:center;padding:24px 16px;overflow-x:hidden}
+.snow{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.snow i{position:absolute;top:-10px;color:#fff;opacity:.7;animation:fall linear infinite;font-style:normal}
+@keyframes fall{to{transform:translateY(105vh) rotate(360deg)}}
+main{position:relative;width:100%;max-width:480px}
+.card{background:var(--cream);color:#2b2b2b;border-radius:18px;padding:24px;margin-top:16px;box-shadow:0 10px 30px #0006;border-top:6px solid var(--red)}
+h1{text-align:center;margin:8px 0 0;font-size:1.7rem}
+.sub{text-align:center;opacity:.85;margin:4px 0 0}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:14px}
+.chip{background:#ffffff1f;border:1px solid #ffffff40;padding:6px 12px;border-radius:99px;font-size:.9rem}
+h2{margin:0 0 8px;font-size:1.1rem;color:var(--green)}
+button{background:var(--red);color:#fff;border:0;border-radius:12px;padding:12px 18px;font-size:1rem;font-weight:600;cursor:pointer;width:100%}
+button:hover{filter:brightness(1.08)}button:disabled{opacity:.5;cursor:default}
+button.alt{background:var(--green2)}
+textarea{width:100%;min-height:90px;border:2px solid #d9cfba;border-radius:10px;padding:10px;font:inherit;resize:vertical;background:#fff}
+.big{font-size:2rem;font-weight:800;color:var(--red);text-align:center;margin:8px 0;word-break:break-word}
+.muted{color:#6b6b6b;font-size:.9rem}
+.wish{background:#fff;border:1px dashed #cdbf9f;border-radius:10px;padding:10px;white-space:pre-wrap;word-break:break-word}
+.err{color:#ffd5d2;text-align:center;margin-top:30px}
+.ok{color:var(--green2);font-size:.9rem;min-height:1.2em;margin-top:6px}
+</style></head><body>
+<div class="snow" id="snow"></div>
+<main id="app"><p class="sub">Loading…</p></main>
+<script>
+const token = location.pathname.split('/').pop();
+const app = document.getElementById('app');
+const api = (m, p, body) => fetch('/api/me/' + token + p, {method: m, headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : undefined}).then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Error'); return j; });
+const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); kids.flat().forEach(k => e.append(k)); return e; };
+
+for (let i = 0; i < 24; i++) { const s = el('i', {textContent: '❄'}); s.style.left = Math.random() * 100 + '%'; s.style.fontSize = 10 + Math.random() * 14 + 'px'; s.style.animationDuration = 8 + Math.random() * 10 + 's'; s.style.animationDelay = -Math.random() * 15 + 's'; document.getElementById('snow').append(s); }
+
+async function load() {
+  let d;
+  try { d = await api('GET', ''); } catch (e) { app.replaceChildren(el('p', {className: 'err', textContent: e.message})); return; }
+  document.title = d.title;
+  const head = [
+    el('h1', {textContent: '🎅 ' + d.title}),
+    el('p', {className: 'sub', textContent: 'Hi ' + d.name + '!'}),
+    el('div', {className: 'chips'}, el('span', {className: 'chip', textContent: '🎁 Budget: ' + d.budget}), el('span', {className: 'chip', textContent: '📅 ' + d.date})),
+  ];
+  const cards = [];
+
+  // reveal card
+  const reveal = el('div', {className: 'card'});
+  if (!d.drawn) {
+    reveal.append(el('h2', {textContent: 'Waiting for the draw'}), el('p', {className: 'muted', textContent: 'The organizer has not run the draw yet. Come back to this same link later, and meanwhile add your wishlist below.'}));
+  } else {
+    const box = el('div');
+    const btn = el('button', {textContent: '🎁 Reveal who I\'m buying for'});
+    btn.onclick = async () => { btn.disabled = true; try { showGiftee(box, (await api('POST', '/reveal')).giftee); } catch (e) { btn.disabled = false; alert(e.message); } };
+    reveal.append(el('h2', {textContent: 'Your Secret Santa match'}), box);
+    if (d.revealed) { btn.textContent = 'Show my match again'; }
+    box.append(btn);
+  }
+  cards.push(reveal);
+
+  // wishlist card
+  const ta = el('textarea', {value: d.wishlist, maxLength: 1000, placeholder: 'Hints for your Secret Santa: hobbies, favorite snacks, things you like or want to avoid…'});
+  const note = el('div', {className: 'ok'});
+  const save = el('button', {className: 'alt', textContent: 'Save my wishlist'});
+  save.onclick = async () => { save.disabled = true; try { await api('PUT', '/wishlist', {wishlist: ta.value}); note.textContent = 'Saved ✓'; } catch (e) { note.textContent = e.message; } save.disabled = false; };
+  cards.push(el('div', {className: 'card'}, el('h2', {textContent: 'My wishlist'}), el('p', {className: 'muted', textContent: 'Only the person buying for you will see this, never your name next to it.'}), ta, el('div', {style: 'height:8px'}), save, note));
+
+  app.replaceChildren(...head, ...cards);
+}
+
+function showGiftee(box, g) {
+  box.replaceChildren(
+    el('p', {className: 'muted', style: 'text-align:center;margin:0', textContent: 'You are buying a gift for'}),
+    el('div', {className: 'big', textContent: '🎄 ' + g.name}),
+    el('h2', {textContent: 'Their hints'}),
+    el('div', {className: 'wish', textContent: g.wishlist || 'No wishlist yet. Check back later or ask around!'}),
+    el('p', {className: 'muted', textContent: 'Shh, keep it secret! 🤫'})
+  );
+}
+load();
+</script></body></html>
